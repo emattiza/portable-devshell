@@ -1,0 +1,20 @@
+# Caddyfile — redirect short URLs to the portable-devshell bundle
+#
+#   curl -fsSL https://shell.mattiza.net/hello | sh
+#   curl -fsSL https://shell.mattiza.net/hello | sh -- --help
+#   curl -fsSL https://shell.mattiza.net/bundle -o hello && ./hello
+#
+
+shell.mattiza.net {
+    handle_path /hello {
+        redir https://raw.githubusercontent.com/<user>/portable-devshell/main/install.sh
+    }
+
+    handle_path /bundle {
+        redir https://github.com/<user>/portable-devshell/releases/latest/download/nix-portable-bundle
+    }
+
+    # ── Your existing site ──
+    root * /var/www
+    file_server
+}

@@ -1,0 +1,28 @@
+name: Build & release portable bundle
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: DeterminateSystems/nix-installer-action@v16
+
+      - name: Build nix-portable bundle
+        run: |
+          nix bundle \
+            --bundler github:DavHau/nix-portable \
+            -o nix-portable-bundle \
+            ".#hello"
+
+      - name: Upload to release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: nix-portable-bundle
