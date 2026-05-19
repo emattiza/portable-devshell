@@ -1,14 +1,16 @@
 # portable-devshell
 
-**Build portable, self-extracting Linux executables from any Nix package.**
+**Build portable, self-extracting Linux devshells — bundle a full shell environment
+with all your tools into a single executable.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](#license)
 [![Nix](https://img.shields.io/badge/built%20with-Nix-5277C3.svg?logo=nixos)](https://nixos.org)
-[![CI](https://github.com/<your-username>/portable-devshell/actions/workflows/bundle.yml/badge.svg)](https://github.com/<your-username>/portable-devshell/actions/workflows/bundle.yml)
+[![CI](https://github.com/emattiza/portable-devshell/actions/workflows/bundle.yml/badge.svg)](https://github.com/<your-username>/portable-devshell/actions/workflows/bundle.yml)
 
-Uses [nix-portable](https://github.com/DavHau/nix-portable) to wrap a Nix package
-and its entire closure into a single shell script that **runs without Nix installed**
-on the target machine.
+Uses [nix-portable](https://github.com/DavHau/nix-portable) to wrap a
+[numtide/devshell](https://github.com/numtide/devshell) environment — complete with
+your packages, commands, and shell config — into a single shell script that **runs
+without Nix installed** on the target machine.
 
 The resulting bundle runs on **any Linux** — any distro, any glibc version, even
 containers and Termux. Works via `proot` or `bubblewrap` under the hood.
@@ -39,17 +41,13 @@ On any Linux machine:
 
 ```bash
 # With a vanity domain (see "Vanity Domain" section)
-curl -fsSL https://shell.vanity.net/hello | sh
+curl -fsSL https://shell.vanity.net/ | sh
 
 # Or from raw GitHub
 curl -fsSL https://raw.githubusercontent.com/<your-username>/portable-devshell/main/install.sh | sh
 ```
 
-Pass arguments after `--`:
-
-```bash
-curl -fsSL https://shell.vanity.net/hello | sh -- --help
-```
+This drops you into a ready-to-use shell with your tools pre-installed:
 
 ### Build from source (requires Nix)
 
@@ -63,14 +61,18 @@ Build the nix-portable bundle:
 
 ```bash
 # Linux hosts — one-liner:
-nix bundle --bundler github:DavHau/nix-portable -o bundle .#hello
+nix bundle --bundler github:DavHau/nix-portable -o bundle .#bundle
 ```
 
 Run it:
 
 ```bash
 ./bundle
-# Hello, world!
+# 🐚 portable-devshell
+# ─────────────────────
+# hello: hello 2.12.1
+#
+# (packages like `hello` are available)
 ```
 
 > **Note for macOS users:** See the [macOS section](#macos-darwin) for build instructions.
@@ -82,36 +84,51 @@ Run it:
 ### nix-portable
 
 [nix-portable](https://github.com/DavHau/nix-portable) **ships a minimal Nix store**
-alongside your package. The output is a single shell script that:
+alongside your environment. The output is a single shell script that:
 
 1. **Extracts** an embedded zip archive containing:
    - A static `busybox` / `proot` / `bubblewrap` runtime
    - A static `nix` binary
-   - Your package + its entire dependency closure
+   - Your devshell + its entire dependency closure, plus all of its tool packages
    - A compressed tar of the Nix store
 2. **Picks a runtime** (`proot`, `bwrap`, or naive) based on the host capabilities
 3. **Sets up** a chroot-like environment with proot/bwrap
-4. **Runs** your binary inside it — no Nix daemon required
+4. **Runs** your devshell (with all commands, packages, and `motd`) inside it — no
+   Nix daemon required
 
-The result is ~50–300 MB depending on the package's closure, works on any
+The result is ~50–300 MB depending on how many tools you bundle, works on any
 Linux kernel ≥2.6.32, any distro, any glibc (or musl for static builds).
 
 ### This flake
 
-The bundling is expressed as a Nix override on nix-portable's own package:
+The devshell is defined using [numtide/devshell](https://github.com/numtide/devshell):
 
 ```nix
-nix-portable.packages."aarch64-linux".nix-portable.override {
-  bundledPackage = pkgs.hello;
-}
+mkDevShell = pkgs: pkgs.devshell.mkShell {
+  name = "portable-devshell";
+  packages = with pkgs; [ hello ];  # ← tools installed in the shell
+  commands = [
+    { package = "hello"; help = "print a friendly greeting"; }
+  ];
+  motd = ''
+    {202}🐚 portable-devshell{reset}
+  '';
+};
 ```
 
+This same devshell definition is used for both `nix develop` and the portable
+bundle — so your environment is identical whether you build from source or
+run the portable executable.
+
 `nix bundle` is a built-in Nix command that applies a *bundler function*
-(derivation → derivation transform) to a package. It does exactly the
-same `override` shown above, but through a CLI interface:
+(derivation → derivation transform) to any package:
 
 ```bash
-nix bundle --bundler github:DavHau/nix-portable nixpkgs#hello
+# Bundle the devshell
+nix bundle --bundler github:DavHau/nix-portable -o bundle .#bundle
+
+# Or bundle any other package
+nix bundle --bundler github:DavHau/nix-portable -o bundle .#hello
 ```
 
 > **Note:** `nix bundle` only works on Linux — the Nix CLI enforces this
@@ -127,8 +144,12 @@ nix bundle --bundler github:DavHau/nix-portable nixpkgs#hello
 On any Linux machine with Nix installed, it's a single command:
 
 ```bash
-nix bundle --bundler github:DavHau/nix-portable -o bundle nixpkgs#hello
+nix bundle --bundler github:DavHau/nix-portable -o bundle .#bundle
 ```
+
+This bundles the pre-configured devshell. You can also bundle individual packages
+(e.g., `nix bundle --bundler github:DavHau/nix-portable -o bundle .#hello`) but the
+main purpose is building the full shell environment.
 
 No remote builder, no VM, no extra config. The bundler evaluates and
 builds natively.
@@ -146,15 +167,15 @@ Results are copied back.
 
 ```bash
 # Build the bundle — evaluation is local, building is on the VM
-nix build ".#packages.aarch64-linux.bundle-hello" \
+nix build ".#packages.aarch64-linux.bundle" \
   --builders "ssh-ng://builder@linux-builder aarch64-linux /etc/nix/builder_ed25519 3 1"
 
 # The result is a Darwin symlink to a store path on the local machine
-ls -l result/bin/hello
-# → Bourne-Again shell script text executable
+ls -l result
+# → result -> /nix/store/...-nix-portable-bundle
 
 # Copy it out of the store
-cp result/bin/hello ./bundle
+cp result ./portable-devshell
 ```
 
 > **Troubleshooting:** If your `/etc/nix/machines` is missing the SSH port
@@ -182,7 +203,7 @@ sudo rsync -avz . builder@linux-builder:/tmp/portable-devshell/
 
 # Build inside the VM
 sudo ssh builder@linux-builder \
-  "cd /tmp/portable-devshell && nix bundle --bundler github:DavHau/nix-portable -o bundle .#hello"
+  "cd /tmp/portable-devshell && nix bundle --bundler github:DavHau/nix-portable -o bundle .#bundle"
 
 # Copy the bundle back
 sudo scp builder@linux-builder:/tmp/portable-devshell/bundle .
@@ -202,10 +223,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@v16
       - run: |
-          nix bundle --bundler github:DavHau/nix-portable -o bundle .#hello
+          nix bundle --bundler github:DavHau/nix-portable -o bundle .#bundle
       - uses: actions/upload-artifact@v4
         with:
-          name: hello-portable
+          name: portable-devshell
           path: bundle
 ```
 
@@ -228,32 +249,39 @@ jobs:
 
 ---
 
-## Adding More Packages
+## Adding Tools to the Devshell
 
-Add a new entry to `packages` in `flake.nix` and register a bundle:
+Add packages and commands to the `mkDevShell` function in `flake.nix`:
 
 ```nix
-packages = forAllSystems (pkgs: {
-  # ...existing packages...
-  my-tool = pkgs.my-tool;  # or a custom derivation
+mkDevShell = pkgs: pkgs.devshell.mkShell {
+  name = "portable-devshell";
 
-  bundle-my-tool =
-    if builtins.elem s linuxSystems
-    then mkBundle s pkgs.my-tool
-    else unsupportedMsg s;
-});
+  packages = with pkgs; [
+    hello         # existing tool
+    ripgrep       # newly added
+    jq            # newly added
+  ];
+
+  commands = [
+    { package = "hello";  help = "print a friendly greeting"; }
+    { package = "rg";     help = "recursively search text"; }
+    { package = "jq";     help = "command-line JSON processor"; }
+  ];
+};
 ```
 
-Then build with:
+Then rebuild the bundle — all tools will be available inside it:
 
 ```bash
-# On Linux
-nix bundle --bundler github:DavHau/nix-portable -o bundle .#my-tool
-
-# On macOS (see macOS section)
-nix build ".#packages.aarch64-linux.bundle-my-tool" \
-  --builders "ssh-ng://builder@linux-builder aarch64-linux /etc/nix/builder_ed25519 3 1"
+nix bundle --bundler github:DavHau/nix-portable -o bundle .#bundle
+./bundle
+# rg --version, jq --version, hello, etc. — all available
 ```
+
+> **Tip:** You can still add and bundle individual packages if needed (e.g.,
+> `packages.hello` and `packages.bundle-hello`), but the main use case is the
+> devshell environment with all its tools.
 
 ---
 
@@ -300,13 +328,13 @@ Set up your repo to enable the `curl | sh` workflow:
 ### Vanity Domain
 
 Instead of the long `raw.githubusercontent.com` URL, point a short domain
-at the install script. Two options:
+at the install script.
 
 **Caddy** — Add this to your Caddyfile:
 
 ```caddy
 shell.vanity.net {
-    handle_path /hello {
+    handle_path / {
         redir https://raw.githubusercontent.com/<user>/portable-devshell/main/install.sh
     }
 
@@ -323,8 +351,10 @@ shell.vanity.net {
 A `Caddyfile.example` is included in the repo. This keeps the one-liner short:
 
 ```bash
-curl -fsSL https://shell.vanity.net/hello | sh
+curl -fsSL https://shell.vanity.net/ | sh
 ```
+
+Or redirect `/bundle` for direct download of the latest executable.
 
 ---
 

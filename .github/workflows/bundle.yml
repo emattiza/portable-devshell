@@ -20,7 +20,7 @@ jobs:
           nix bundle \
             --bundler github:DavHau/nix-portable \
             -o nix-portable-bundle \
-            ".#hello"
+            ".#bundle"
 
       - name: Upload to release
         uses: softprops/action-gh-release@v2
