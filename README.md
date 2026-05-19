@@ -1,24 +1,47 @@
 # portable-devshell
 
-Build **portable, self-extracting Linux executables** from any Nix package.
-Uses [nix-portable](https://github.com/DavHau/nix-portable) to wrap a package
-+ its closure into a single shell script that runs **without Nix installed** on
-the target machine.
+**Build portable, self-extracting Linux executables from any Nix package.**
 
-Bundles run anywhere — any Linux distro, any glibc version, even containers
-and Termux. Works via proot or bubblewrap under the hood.
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](#license)
+[![Nix](https://img.shields.io/badge/built%20with-Nix-5277C3.svg?logo=nixos)](https://nixos.org)
+[![CI](https://github.com/<your-username>/portable-devshell/actions/workflows/bundle.yml/badge.svg)](https://github.com/<your-username>/portable-devshell/actions/workflows/bundle.yml)
 
-## ── Quick start ──────────────────────────────────────────────────
+Uses [nix-portable](https://github.com/DavHau/nix-portable) to wrap a Nix package
+and its entire closure into a single shell script that **runs without Nix installed**
+on the target machine.
+
+The resulting bundle runs on **any Linux** — any distro, any glibc version, even
+containers and Termux. Works via `proot` or `bubblewrap` under the hood.
+
+---
+
+## Table of Contents
+
+- [Quick Start](#quick-start)
+- [How It Works](#how-it-works)
+- [Usage Guide](#usage-guide)
+  - [Linux](#linux)
+  - [macOS (Darwin)](#macos-darwin)
+  - [GitHub Actions / CI](#github-actions--ci)
+- [Project Structure](#project-structure)
+- [Adding More Packages](#adding-more-packages)
+- [Publishing](#publishing)
+  - [Vanity Domain](#vanity-domain)
+- [Links](#links)
+
+---
+
+## Quick Start
 
 ### Download & run (no Nix needed)
 
 On any Linux machine:
 
 ```bash
-# Vanity URL (if you set one up — see "Vanity domain" below)
+# With a vanity domain (see "Vanity Domain" section)
 curl -fsSL https://shell.vanity.net/hello | sh
 
-# Falls back to raw GitHub:
+# Or from raw GitHub
 curl -fsSL https://raw.githubusercontent.com/<your-username>/portable-devshell/main/install.sh | sh
 ```
 
@@ -41,8 +64,6 @@ Build the nix-portable bundle:
 ```bash
 # Linux hosts — one-liner:
 nix bundle --bundler github:DavHau/nix-portable -o bundle .#hello
-
-# macOS hosts — see "Darwin" section below
 ```
 
 Run it:
@@ -52,55 +73,27 @@ Run it:
 # Hello, world!
 ```
 
-## ── What's in this flake ──────────────────────────────────────────
+> **Note for macOS users:** See the [macOS section](#macos-darwin) for build instructions.
 
-| Attribute               | Description                                    |
-|-------------------------|------------------------------------------------|
-| `devShells.default`     | [numtide/devshell](https://github.com/numtide/devshell) with `hello` on `PATH` |
-| `packages.hello`        | Plain GNU Hello from nixpkgs                   |
-| `packages.default`      | (same as `hello`)                                  |
-| `packages.bundle-hello` | Nix-portable bundle (Linux only)               |
+---
 
-To bundle your own package, add it to this flake's `packages` and
-register a bundle in the `mkBundle` call.
-
-## ── Dev shell ────────────────────────────────────────────────────
-
-The dev shell uses [numtide/devshell](https://github.com/numtide/devshell)
-— a per-project developer environment that keeps your shell clean by
-avoiding all the `stdenv` noise (`AR`, `CC`, `CXX`, `LD`, etc.).
-It's configured entirely in Nix — no TOML required.
-
-Enter it as usual:
-
-```bash
-nix develop
-```
-
-Once inside, run `menu` to see available commands, or just:
-
-```bash
-hello
-# Hello, world!
-```
-
-## ── How it works ──────────────────────────────────────────────────
+## How It Works
 
 ### nix-portable
 
-[nix-portable](https://github.com/DavHau/nix-portable) **ships a minimal Nix
-store** alongside your package.  The output is a single shell script that:
+[nix-portable](https://github.com/DavHau/nix-portable) **ships a minimal Nix store**
+alongside your package. The output is a single shell script that:
 
-1. Extracts an embedded zip archive containing:
+1. **Extracts** an embedded zip archive containing:
    - A static `busybox` / `proot` / `bubblewrap` runtime
    - A static `nix` binary
    - Your package + its entire dependency closure
-   - A tar of the Nix store (compressed)
-2. Picks a runtime (`proot`, `bwrap`, or naive) based on the host
-3. Sets up a chroot-like environment with proot/bwrap
-4. Runs your binary inside it — no Nix daemon required
+   - A compressed tar of the Nix store
+2. **Picks a runtime** (`proot`, `bwrap`, or naive) based on the host capabilities
+3. **Sets up** a chroot-like environment with proot/bwrap
+4. **Runs** your binary inside it — no Nix daemon required
 
-The result is ~50–300 MB depending on the package's closure, works on any
+The result is ~50–300 MB depending on the package's closure, works on any
 Linux kernel ≥2.6.32, any distro, any glibc (or musl for static builds).
 
 ### This flake
@@ -113,29 +106,43 @@ nix-portable.packages."aarch64-linux".nix-portable.override {
 }
 ```
 
-`nix bundle` is a built-in Nix command that applies a *bundler function* (a
-derivation → derivation transform) to a package.  It does exactly the
+`nix bundle` is a built-in Nix command that applies a *bundler function*
+(derivation → derivation transform) to a package. It does exactly the
 same `override` shown above, but through a CLI interface:
 
 ```bash
-nix bundle --bundler github:DavHau/nix-portable  pkgs#hello
+nix bundle --bundler github:DavHau/nix-portable nixpkgs#hello
 ```
 
-**`nix bundle` only works on Linux** — the Nix CLI enforces this
-because the resulting derivations reference Linux-only system calls
-and binaries.  On macOS you must use one of the strategies below.
+> **Note:** `nix bundle` only works on Linux — the Nix CLI enforces this
+> because the resulting derivations reference Linux-only system calls
+> and binaries. On macOS you must use one of the strategies below.
 
-## ── Darwin (macOS) ────────────────────────────────────────────────
+---
 
-On Apple Silicon / Intel Macs, all builds happen on a **remote Linux
-builder** — typically a lightweight QEMU/Linux VM managed by
-[nix-darwin](https://daiderd.com/nix-darwin)'s `nix.linux-builder.enable`, or [Colima](https://github.com/abiosoft/colima)/[OrbStack](https://orbstack.dev).
+## Usage Guide
 
-### Strategy 1: Remote builder (recommended)
+### Linux
 
-Uses Nix's built-in [remote build](https://nix.dev/manual/nix/2.18/advanced-topics/distributed-builds)
-mechanism.  The evaluation happens locally, but all derivation builds run on the
-VM.  Results are copied back.
+On any Linux machine with Nix installed, it's a single command:
+
+```bash
+nix bundle --bundler github:DavHau/nix-portable -o bundle nixpkgs#hello
+```
+
+No remote builder, no VM, no extra config. The bundler evaluates and
+builds natively.
+
+### macOS (Darwin)
+
+On Apple Silicon / Intel Macs, all builds must happen on a **remote Linux
+builder** — typically a lightweight QEMU/Linux VM. Choose a strategy below:
+
+#### Strategy 1: Remote builder (recommended)
+
+Uses Nix's [remote build](https://nix.dev/manual/nix/2.18/advanced-topics/distributed-builds)
+mechanism. Evaluation happens locally, but derivations build on the VM.
+Results are copied back.
 
 ```bash
 # Build the bundle — evaluation is local, building is on the VM
@@ -150,22 +157,22 @@ ls -l result/bin/hello
 cp result/bin/hello ./bundle
 ```
 
-If your `/etc/nix/machines` is missing the SSH port (common with
-nix-darwin), add an SSH config entry:
+> **Troubleshooting:** If your `/etc/nix/machines` is missing the SSH port
+> (common with nix-darwin), add an SSH config entry:
+>
+> ```
+> # /etc/ssh/ssh_config.d/linux-builder.conf
+> Host linux-builder
+>   HostName localhost
+>   Port 31022
+>   User builder
+>   IdentityFile /etc/nix/builder_ed25519
+> ```
+>
+> Then `nix store info --store "ssh-ng://builder@linux-builder"` should work
+> without extra flags.
 
-```
-# /etc/ssh/ssh_config.d/linux-builder.conf
-Host linux-builder
-  HostName localhost
-  Port 31022
-  User builder
-  IdentityFile /etc/nix/builder_ed25519
-```
-
-Then `nix store info --store "ssh-ng://builder@linux-builder"` should
-work without flags.
-
-### Strategy 2: SSH into the builder directly
+#### Strategy 2: SSH into the builder directly
 
 Rsync the project to the VM and build natively:
 
@@ -181,9 +188,9 @@ sudo ssh builder@linux-builder \
 sudo scp builder@linux-builder:/tmp/portable-devshell/bundle .
 ```
 
-### Strategy 3: GitHub Actions / CI
+### GitHub Actions / CI
 
-On a Linux CI runner (GitHub Actions, GitLab CI, Buildkite, etc.):
+Build on a Linux CI runner (GitHub Actions, GitLab CI, Buildkite, etc.):
 
 ```yaml
 # .github/workflows/bundle.yml
@@ -202,18 +209,26 @@ jobs:
           path: bundle
 ```
 
-## ── Linux ───────────────────────────────────────────────────────
+---
 
-On any Linux machine with Nix installed, it's a single command:
+## Project Structure
 
-```bash
-nix bundle --bundler github:DavHau/nix-portable -o bundle nixpkgs#hello
+```
+.
+├── flake.nix           # Flake definition — packages, devShell, bundling
+├── flake.lock          # Locked inputs (nixpkgs, nix-portable, devshell)
+├── install.sh          # One-liner installer script for `curl | sh`
+├── Caddyfile.example   # Example Caddy config for vanity URLs
+├── .github/
+│   └── workflows/
+│       └── bundle.yml  # CI workflow for building releases
+├── bundle              # Example built bundle (gitignored)
+└── result              # Symlink to built derivation (gitignored)
 ```
 
-No remote builder, no VM, no extra config.  The bundler evaluates and
-builds natively.
+---
 
-## ── Adding more packages ──────────────────────────────────────────
+## Adding More Packages
 
 Add a new entry to `packages` in `flake.nix` and register a bundle:
 
@@ -232,21 +247,21 @@ packages = forAllSystems (pkgs: {
 Then build with:
 
 ```bash
-nix build ".#packages.aarch64-linux.bundle-my-tool" \
-  --builders "ssh-ng://builder@linux-builder ...'
-```
-
-Or on Linux:
-
-```bash
+# On Linux
 nix bundle --bundler github:DavHau/nix-portable -o bundle .#my-tool
+
+# On macOS (see macOS section)
+nix build ".#packages.aarch64-linux.bundle-my-tool" \
+  --builders "ssh-ng://builder@linux-builder aarch64-linux /etc/nix/builder_ed25519 3 1"
 ```
 
-## ── Publishing to GitHub ─────────────────────────────────────────
+---
 
-Set up your repo to enable the `curl | sh` workflow above:
+## Publishing
 
-1. Push this repo to GitHub:
+Set up your repo to enable the `curl | sh` workflow:
+
+1. **Push this repo to GitHub:**
 
    ```bash
    git remote add origin git@github.com:<your-username>/portable-devshell.git
@@ -270,10 +285,10 @@ Set up your repo to enable the `curl | sh` workflow above:
    - Build the bundle on `ubuntu-latest`
    - Upload it to the release as `nix-portable-bundle`
 
-5. Users can then
+5. Users can then run:
 
    ```bash
-   # via raw script (always latest)
+   # via install script (always latest)
    curl -fsSL https://raw.githubusercontent.com/<your-username>/portable-devshell/main/install.sh | sh
 
    # or download the bundle directly
@@ -282,12 +297,12 @@ Set up your repo to enable the `curl | sh` workflow above:
    ./hello
    ```
 
-## ── Vanity domain ───────────────────────────────────────────────
+### Vanity Domain
 
 Instead of the long `raw.githubusercontent.com` URL, point a short domain
-at the install script.  Two options:
+at the install script. Two options:
 
-Just add this to your Caddyfile (already running `shell.vanity.net`):
+**Caddy** — Add this to your Caddyfile:
 
 ```caddy
 shell.vanity.net {
@@ -299,24 +314,31 @@ shell.vanity.net {
         redir https://github.com/<user>/portable-devshell/releases/latest/download/nix-portable-bundle
     }
 
-    # ── Your existing site below ──
+    # Your existing site below
     root * /var/www
     file_server
 }
 ```
 
-A `Caddyfile.example` is included in the repo.  This keeps the one-liner
-short and friendly:
+A `Caddyfile.example` is included in the repo. This keeps the one-liner short:
 
 ```bash
 curl -fsSL https://shell.vanity.net/hello | sh
 ```
 
-## ── Links ──────────────────────────────────────────────────────
+---
+
+## Links
 
 - [nix-portable](https://github.com/DavHau/nix-portable)
 - [numtide/devshell](https://github.com/numtide/devshell)
-- [nix-darwin linux-builder](https://daiderd.com/nix-darwin/manual/index.html#opt-nix.linux-builder.enable)
+- [nix-darwin linux-builder docs](https://daiderd.com/nix-darwin/manual/index.html#opt-nix.linux-builder.enable)
 - [Nix distributed builds](https://nix.dev/manual/nix/2.18/advanced-topics/distributed-builds.html)
-- [Nix bundle command](https://nixos.org/manual/nix/stable/command-ref/new-cli/nix3-bundle)
+- [Nix bundle command docs](https://nixos.org/manual/nix/stable/command-ref/new-cli/nix3-bundle)
 - [softprops/action-gh-release](https://github.com/softprops/action-gh-release)
+
+---
+
+## License
+
+This project is open source under the [MIT License](LICENSE).
