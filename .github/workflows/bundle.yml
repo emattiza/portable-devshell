@@ -17,10 +17,38 @@ jobs:
 
       - name: Build nix-portable bundle
         run: |
+          echo "=== Building nix-portable bundle ==="
           nix bundle \
             --bundler github:DavHau/nix-portable \
-            -o nix-portable-bundle \
-            ".#bundle"
+            -o "$(pwd)/nix-portable-bundle" \
+            ".#bundle" 2>&1 | tee bundle.log
+          
+          echo "=== Bundle build output ==="
+          cat bundle.log
+          
+          if [ ! -f "$(pwd)/nix-portable-bundle" ]; then
+            echo "ERROR: Bundle build failed - file not found"
+            echo "=== Last 20 lines of build output ==="
+            tail -20 bundle.log
+            exit 1
+          fi
+
+      - name: Verify bundle file exists
+        run: |
+          echo "=== Working directory contents ==="
+          ls -la
+          echo "=== Searching for bundle files ==="
+          find . -name "*bundle*" -o -name "nix-portable*" 2>/dev/null
+          echo "=== Checking expected path ==="
+          if [ -f "nix-portable-bundle" ]; then
+            file nix-portable-bundle
+            du -sh nix-portable-bundle
+          else
+            echo "ERROR: nix-portable-bundle not found in $(pwd)"
+            echo "Contents of /nix/store and /tmp:"
+            ls -la /nix/store/*bundle* 2>/dev/null || echo "(none found)"
+            exit 1
+          fi
 
       - name: Upload to release
         uses: softprops/action-gh-release@v2
